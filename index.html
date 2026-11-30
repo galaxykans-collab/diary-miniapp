@@ -484,108 +484,166 @@
             document.getElementById(id).classList.remove('show');
         }
 
+        function localToday() {
+            const now = new Date();
+            const month = String(now.getMonth() + 1).padStart(2, '0');
+            const day = String(now.getDate()).padStart(2, '0');
+            return `${now.getFullYear()}-${month}-${day}`;
+        }
+
+        function showStatus(text) {
+            listElement.replaceChildren();
+            const node = document.createElement('div');
+            node.className = 'loader';
+            node.textContent = text;
+            listElement.appendChild(node);
+        }
+
+        async function postJson(path, body) {
+            const response = await api(path, {
+                method: 'POST',
+                body: JSON.stringify(body),
+            });
+            if (!response.ok) throw new Error('Ошибка запроса');
+            return response;
+        }
+
+        function renderTask(task, todayStr) {
+            const item = document.createElement('div');
+            item.className = 'task-item';
+
+            const canCheck = currentTab === 'my' || (currentTab === 'shared' && task.author_id !== userId);
+            if (canCheck) {
+                const box = document.createElement('div');
+                box.className = 'checkbox';
+                box.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    completeTask(task.id, item);
+                });
+                item.appendChild(box);
+            }
+
+            const content = document.createElement('div');
+            content.className = 'task-content';
+            const title = document.createElement('div');
+            title.textContent = `#${task.id} ${task.body || ''}${task.remind ? ' 🔔' : ''}`;
+            content.appendChild(title);
+
+            if (task.date_to) {
+                const dateText = String(task.date_to).slice(0, 10);
+                const overdue = dateText < todayStr && currentTab !== 'archive';
+                const date = document.createElement('div');
+                date.className = overdue ? 'task-date overdue' : 'task-date';
+                date.textContent = `${overdue ? '⚠️ ' : ''}до ${dateText}`;
+                content.appendChild(date);
+            }
+
+            if (currentTab === 'shared') {
+                const who = document.createElement('div');
+                who.className = 'task-author';
+                const name = task.partner_name || '';
+                who.textContent = task.author_id === userId
+                    ? `→ Отправлено: @${name}`
+                    : `← Получено от: @${name}`;
+                content.appendChild(who);
+            }
+
+            if (currentTab === 'archive') {
+                const done = task.status === 'done';
+                const status = document.createElement('div');
+                status.className = 'task-status';
+                status.style.color = done ? 'var(--success)' : 'var(--danger)';
+                status.textContent = done ? '✅ Выполнено' : '✖️ Снято';
+                content.appendChild(status);
+            }
+
+            content.addEventListener('click', () => openEditModal(task.id));
+            item.appendChild(content);
+
+            if (currentTab !== 'shared') {
+                const icon = document.createElement('div');
+                icon.className = 'edit-icon';
+                icon.textContent = '✏️';
+                icon.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    openEditModal(task.id);
+                });
+                item.appendChild(icon);
+            }
+            return item;
+        }
+
         async function loadTasks() {
-            if (!userId) { listElement.innerHTML = '<div class="loader">Нет ID</div>'; return; }
-            listElement.innerHTML = '<div class="loader">Загрузка...</div>';
-            
+            if (!userId) { showStatus('Нет ID'); return; }
+            showStatus('Загрузка...');
+
             let endpoint = `/tasks/${userId}`;
             if (currentTab === 'shared') endpoint = `/tasks/shared/${userId}`;
             if (currentTab === 'archive') endpoint = `/tasks/archive/${userId}`;
-            
-            const todayStr = new Date().toISOString().split('T')[0];
-            
+
             try {
-                const response = await fetch(`${API_URL}${endpoint}`, { headers: { "ngrok-skip-browser-warning": "true" } });
+                const response = await api(endpoint);
+                if (!response.ok) throw new Error('Ошибка API');
                 const tasks = await response.json();
-                
-                if (tasks.length === 0) {
-                    listElement.innerHTML = `<div class="loader">Пусто 🎉</div>`;
+                tasksById = {};
+                if (!Array.isArray(tasks) || tasks.length === 0) {
+                    showStatus('Пусто 🎉');
                     return;
                 }
-                listElement.innerHTML = '';
+                listElement.replaceChildren();
                 tasks.forEach(task => {
-                    const item = document.createElement('div');
-                    item.className = 'task-item';
-                    
-                    let subText = '';
-                    if (task.date_to) {
-                        const isOverdue = (task.date_to < todayStr && currentTab !== 'archive');
-                        const dateClass = isOverdue ? 'task-date overdue' : 'task-date';
-                        const dateIcon = isOverdue ? '⚠️ ' : '';
-                        subText = `<div class="${dateClass}">${dateIcon}до ${task.date_to}</div>`;
-                    }
-                    
-                    if (currentTab === 'shared') {
-                        const isAuthor = task.author_id === userId;
-                        if (isAuthor) subText += `<div class="task-author">→ Отправлено: @${task.partner_name}</div>`;
-                        else subText += `<div class="task-author">← Получено от: @${task.partner_name}</div>`;
-                    }
-
-                    if (currentTab === 'archive') {
-                        const stText = task.status === 'done' ? '✅ Выполнено' : '✖️ Снято';
-                        subText += `<div class="task-status" style="color: ${task.status === 'done' ? 'var(--success)' : 'var(--danger)'}">${stText}</div>`;
-                    }
-
-                    const safeBody = task.body.replace(/'/g, "\\'").replace(/"/g, '&quot;');
-                    const remindIcon = task.remind ? ' 🔔' : '';
-                    
-                    let checkboxHTML = '';
-                    if (currentTab === 'my') checkboxHTML = `<div class="checkbox" onclick="event.stopPropagation(); completeTask(${task.id}, this.parentElement)"></div>`;
-                    if (currentTab === 'shared' && task.author_id !== userId) checkboxHTML = `<div class="checkbox" onclick="event.stopPropagation(); completeTask(${task.id}, this.parentElement)"></div>`;
-
-                    const editIconHTML = currentTab === 'shared' ? '' : `<div class="edit-icon" onclick="event.stopPropagation(); openEditModal(${task.id}, '${safeBody}', ${task.author_id || 0}, '${task.date_to || ''}', ${task.remind || false}, '${task.remind_days || ''}', '${task.remind_time || 'morning'}')">✏️</div>`;
-
-                    item.innerHTML = `
-                        ${checkboxHTML}
-                        <div class="task-content" onclick="openEditModal(${task.id}, '${safeBody}', ${task.author_id || 0}, '${task.date_to || ''}', ${task.remind || false}, '${task.remind_days || ''}', '${task.remind_time || 'morning'}')">
-                            <div>#${task.id} ${task.body}${remindIcon}</div>
-                            ${subText}
-                        </div>
-                        ${editIconHTML}
-                    `;
-                    listElement.appendChild(item);
+                    tasksById[task.id] = task;
+                    listElement.appendChild(renderTask(task, localToday()));
                 });
             } catch (error) {
-                listElement.innerHTML = '<div class="loader">Ошибка API</div>';
+                showStatus(error && error.message && error.message.includes('Сессия') ? error.message : 'Ошибка API');
             }
         }
 
         async function completeTask(taskId, itemElement) {
             itemElement.style.opacity = 0.5;
             try {
-                await fetch(`${API_URL}/tasks/complete`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                    body: JSON.stringify({ task_id: taskId, user_id: userId })
-                });
+                await postJson('/tasks/complete', { task_id: taskId, user_id: userId });
                 itemElement.style.display = 'none';
             } catch (error) {
                 itemElement.style.opacity = 1;
-                alert('Ошибка закрытия');
+                showError(error, 'Ошибка закрытия');
             }
         }
 
-        function openEditModal(taskId, currentText, authorId, currentDue, isRemind, remindDaysStr, remindTimeStr) {
+        function setEditable(enabled) {
+            ['edit-action', 'edit-text', 'edit-detail'].forEach(id => {
+                document.getElementById(id).disabled = !enabled;
+            });
+            document.getElementById('edit-date-section').style.display = enabled ? 'block' : 'none';
+            document.getElementById('edit-remind-section').style.display = enabled ? 'block' : 'none';
+            document.getElementById('btn-save-edit').style.display = enabled ? 'block' : 'none';
+        }
+
+        function openEditModal(taskId) {
+            const task = tasksById[taskId];
+            if (!task) return;
             editingTaskId = taskId;
-            currentTaskAuthorId = authorId;
-            
+            currentTaskAuthorId = task.author_id || 0;
+
             document.getElementById('edit-modal-title').innerText = `Задача (ID ${taskId})`;
-            document.getElementById('edit-text').value = currentText;
-            document.getElementById('edit-date-input').value = currentDue || '';
-            
+            document.getElementById('edit-action').value = task.action || '';
+            document.getElementById('edit-text').value = task.text || '';
+            document.getElementById('edit-detail').value = task.detail || '';
+            document.getElementById('edit-date-input').value = task.date_to ? String(task.date_to).slice(0, 10) : '';
+
+            const isRemind = Boolean(task.remind);
             document.getElementById('edit-remind-checkbox').checked = isRemind;
-            
-            currentRemindTime = remindTimeStr || 'morning';
+            currentRemindTime = task.remind_time || 'morning';
             updateTimeButtons();
 
-            if (isRemind && remindDaysStr) {
-                selectedDays = remindDaysStr.split(',').map(Number).filter(n => !isNaN(n));
+            if (isRemind && task.remind_days) {
+                selectedDays = String(task.remind_days).split(',').map(Number).filter(n => !isNaN(n));
             } else {
-                selectedDays = []; 
+                selectedDays = [];
             }
             renderDayButtons();
             toggleRemindDays();
-
             document.getElementById('edit-modal').classList.add('show');
 
             const btnTransfer = document.getElementById('btn-transfer');
@@ -594,25 +652,13 @@
             const btnRevive = document.getElementById('btn-revive');
             const btnDeleteHard = document.getElementById('btn-delete-hard');
             const btnReject = document.getElementById('btn-reject');
-            const editText = document.getElementById('edit-text');
-            const dateSection = document.getElementById('edit-date-section');
-            const remindSection = document.getElementById('edit-remind-section');
-            const saveBtn = document.getElementById('btn-save-edit');
-
             [btnTransfer, btnCancelTask, btnReturn, btnRevive, btnDeleteHard, btnReject].forEach(b => b.style.display = 'none');
-            
+            setEditable(currentTab !== 'shared');
+
             if (currentTab === 'my') {
                 btnTransfer.style.display = 'block';
                 btnCancelTask.style.display = 'block';
-                editText.disabled = false;
-                dateSection.style.display = 'block';
-                remindSection.style.display = 'block';
-                saveBtn.style.display = 'block';
             } else if (currentTab === 'shared') {
-                editText.disabled = true;
-                dateSection.style.display = 'none';
-                remindSection.style.display = 'none';
-                saveBtn.style.display = 'none';
                 if (currentTaskAuthorId === userId) {
                     btnReturn.style.display = 'block';
                     btnCancelTask.style.display = 'block';
@@ -622,112 +668,85 @@
             } else if (currentTab === 'archive') {
                 btnRevive.style.display = 'block';
                 btnDeleteHard.style.display = 'block';
-                editText.disabled = false;
-                dateSection.style.display = 'block';
-                remindSection.style.display = 'block';
-                saveBtn.style.display = 'block';
             }
         }
 
         async function saveEdit() {
-            const fullText = document.getElementById('edit-text').value.trim();
-            if (!fullText) { tg.showAlert("Текст не может быть пустым"); return; }
+            const action = document.getElementById('edit-action').value.trim();
+            const taskText = document.getElementById('edit-text').value.trim();
+            const detail = document.getElementById('edit-detail').value.trim();
+            if (!action || !taskText) { tg.showAlert("Заполните действие и формулировку"); return; }
+            if (/\s/.test(action)) { tg.showAlert("Действие должно быть одним словом"); return; }
             const dateStr = document.getElementById('edit-date-input').value || null;
-            
-            let remind = document.getElementById('edit-remind-checkbox').checked;
-            let remindDays = selectedDays.join(',');
 
-            if (remind && selectedDays.length === 0) {
-                remind = false;
-            }
+            let remind = document.getElementById('edit-remind-checkbox').checked;
+            const remindDays = selectedDays.join(',');
+            if (remind && selectedDays.length === 0) remind = false;
 
             try {
-                const response = await fetch(`${API_URL}/tasks/update`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                    body: JSON.stringify({ 
-                        task_id: editingTaskId, 
-                        user_id: userId, 
-                        full_text: fullText, 
-                        date_str: dateStr,
-                        remind: remind,
-                        remind_days: remindDays,
-                        remind_time: currentRemindTime
-                    })
+                await postJson('/tasks/update', {
+                    task_id: editingTaskId,
+                    user_id: userId,
+                    action: action,
+                    text: taskText,
+                    detail: detail,
+                    date_str: dateStr,
+                    remind: remind,
+                    remind_days: remindDays,
+                    remind_time: currentRemindTime
                 });
-                if (!response.ok) throw new Error('Ошибка');
                 closeModal('edit-modal');
                 loadTasks();
-            } catch (error) { tg.showAlert("Ошибка при сохранении"); }
+            } catch (error) { showError(error, "Ошибка при сохранении"); }
         }
 
         async function cancelTask() {
             tg.showConfirm("Снять задачу? Она уйдет в архив.", async (confirmed) => {
                 if (!confirmed) return;
                 try {
-                    await fetch(`${API_URL}/tasks/cancel`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                        body: JSON.stringify({ task_id: editingTaskId, user_id: userId })
-                    });
+                    await postJson('/tasks/cancel', { task_id: editingTaskId, user_id: userId });
                     closeModal('edit-modal');
                     loadTasks();
-                } catch (e) { tg.showAlert("Ошибка"); }
+                } catch (e) { showError(e, "Ошибка"); }
             });
         }
 
         async function returnTask() {
             try {
-                const res = await fetch(`${API_URL}/tasks/reject`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                    body: JSON.stringify({ task_id: editingTaskId, user_id: userId })
-                });
-                if (!res.ok) throw new Error('Ошибка');
+                await postJson('/tasks/reject', { task_id: editingTaskId, user_id: userId });
                 closeModal('edit-modal');
                 loadTasks();
-            } catch (e) { tg.showAlert("Ошибка возврата"); }
+            } catch (e) { showError(e, "Ошибка возврата"); }
         }
 
         async function rejectTask() {
             tg.showConfirm("Вернуть задачу отправителю?", async (confirmed) => {
                 if (!confirmed) return;
                 try {
-                    await fetch(`${API_URL}/tasks/reject`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                        body: JSON.stringify({ task_id: editingTaskId, user_id: userId })
-                    });
+                    await postJson('/tasks/reject', { task_id: editingTaskId, user_id: userId });
                     closeModal('edit-modal');
                     loadTasks();
-                } catch (e) { tg.showAlert("Ошибка отклонения"); }
+                } catch (e) { showError(e, "Ошибка отклонения"); }
             });
         }
 
         async function reviveTask() {
             try {
-                const res = await fetch(`${API_URL}/tasks/revive`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                    body: JSON.stringify({ task_id: editingTaskId, user_id: userId })
-                });
-                if (!res.ok) throw new Error('Ошибка');
+                await postJson('/tasks/revive', { task_id: editingTaskId, user_id: userId });
                 closeModal('edit-modal');
                 loadTasks();
-            } catch (e) { tg.showAlert("Ошибка восстановления"); }
+            } catch (e) { showError(e, "Ошибка восстановления"); }
         }
 
         async function deleteHardTask() {
             tg.showConfirm("Удалить навсегда?", async (confirmed) => {
                 if (!confirmed) return;
                 try {
-                    await fetch(`${API_URL}/tasks/${editingTaskId}?user_id=${userId}`, {
-                        method: 'DELETE',
-                        headers: { 'ngrok-skip-browser-warning': 'true' }
-                    });
+                    const response = await api(`/tasks/${editingTaskId}?user_id=${userId}`, { method: 'DELETE' });
+                    if (!response.ok) throw new Error('Ошибка запроса');
                     closeModal('edit-modal');
                     loadTasks();
-                } catch (e) { tg.showAlert("Ошибка удаления"); }
+                } catch (e) { showError(e, "Ошибка удаления"); }
             });
         }
 
@@ -741,15 +760,14 @@
             const username = document.getElementById('transfer-username').value.trim();
             if (!username) { tg.showAlert("Введите @username"); return; }
             try {
-                const res = await fetch(`${API_URL}/tasks/transfer`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                    body: JSON.stringify({ task_id: editingTaskId, from_user_id: userId, to_username: username })
+                await postJson('/tasks/transfer', {
+                    task_id: editingTaskId,
+                    from_user_id: userId,
+                    to_username: username
                 });
-                if (!res.ok) throw new Error('Ошибка');
                 closeModal('transfer-modal');
                 loadTasks();
-            } catch (e) { tg.showAlert("Ошибка передачи"); }
+            } catch (e) { showError(e, "Ошибка передачи"); }
         }
 
         async function createTask() {
@@ -759,22 +777,17 @@
             const remind = document.getElementById('new-remind-checkbox').checked;
 
             try {
-                const response = await fetch(`${API_URL}/tasks/create`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' },
-                    body: JSON.stringify({ 
-                        user_id: userId, 
-                        full_text: fullText, 
-                        date_str: dateStr,
-                        remind: remind,
-                        remind_time: "morning",
-                        remind_days: "1,2,3,4,5,6,7"
-                    })
+                await postJson('/tasks/create', {
+                    user_id: userId,
+                    full_text: fullText,
+                    date_str: dateStr,
+                    remind: remind,
+                    remind_time: "morning",
+                    remind_days: "1,2,3,4,5,6,7"
                 });
-                if (!response.ok) throw new Error('Ошибка');
                 closeModal('create-modal');
                 loadTasks();
-            } catch (error) { tg.showAlert("Ошибка создания"); }
+            } catch (error) { showError(error, "Ошибка создания"); }
         }
 
         loadTasks();
