@@ -41,6 +41,12 @@
         .task-content { flex-grow: 1; cursor: pointer; }
         .task-date { font-size: 12px; color: var(--hint); margin-top: 4px; }
         .task-date.overdue { color: var(--danger); font-weight: bold; }
+        .paw-divider { text-align: center; color: var(--hint); opacity: 0.75; letter-spacing: 0.35em; margin: 8px 0 2px; font-size: 15px; }
+        .overdue-nest { display: flex; flex-direction: column; gap: 8px; padding: 14px 12px; border-radius: 14px; background: var(--secondary); box-shadow: inset 0 0 0 1px rgba(180, 140, 70, 0.28); }
+        .overdue-note { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+        .overdue-face { font-size: 22px; line-height: 1.2; }
+        .overdue-nest .task-item { padding: 8px 10px; background: var(--bg); }
+        .shelve-btn { margin-top: 2px; width: 100%; padding: 12px; border: none; border-radius: 8px; background: var(--btn); color: var(--btn-text); font-size: 15px; cursor: pointer; }
         .task-author { font-size: 12px; color: var(--btn); margin-top: 2px; font-weight: 500; }
         .task-status { font-size: 12px; font-weight: bold; margin-top: 4px; }
         
@@ -508,7 +514,29 @@
             return response;
         }
 
-        function renderTask(task, todayStr) {
+        function shelveNote(count) {
+            if (count === 1) {
+                return "Есть задача, у которой прошёл срок. Могу убрать её в архив, чтобы не маячила. Потом она найдётся там.";
+            }
+            return "У нас ещё есть задачи, у которых прошёл срок. Я могу убрать их все в архив, чтобы не мешали. Потом они найдутся там.";
+        }
+
+        function compareTasks(a, b, todayStr) {
+            const rank = (task) => {
+                const dateText = task.date_to ? String(task.date_to).slice(0, 10) : "";
+                if (!dateText) return 2;
+                if (dateText < todayStr) return 3;
+                return 1;
+            };
+            const rankDiff = rank(a) - rank(b);
+            if (rankDiff) return rankDiff;
+            const aDate = a.date_to ? String(a.date_to).slice(0, 10) : "9999-99-99";
+            const bDate = b.date_to ? String(b.date_to).slice(0, 10) : "9999-99-99";
+            if (aDate !== bDate) return aDate < bDate ? -1 : 1;
+            return b.id - a.id;
+        }
+
+        function renderTask(task, todayStr, quiet) {
             const item = document.createElement('div');
             item.className = 'task-item';
 
@@ -531,7 +559,7 @@
 
             if (task.date_to) {
                 const dateText = String(task.date_to).slice(0, 10);
-                const overdue = dateText < todayStr && currentTab !== 'archive';
+                const overdue = !quiet && dateText < todayStr && currentTab !== 'archive';
                 const date = document.createElement('div');
                 date.className = overdue ? 'task-date overdue' : 'task-date';
                 date.textContent = `${overdue ? '⚠️ ' : ''}до ${dateText}`;
@@ -590,13 +618,57 @@
                     showStatus('Пусто 🎉');
                     return;
                 }
+                const todayStr = localToday();
+                tasks.forEach(task => { tasksById[task.id] = task; });
                 listElement.replaceChildren();
-                tasks.forEach(task => {
-                    tasksById[task.id] = task;
-                    listElement.appendChild(renderTask(task, localToday()));
+                if (currentTab !== 'my') {
+                    tasks.forEach(task => listElement.appendChild(renderTask(task, todayStr, false)));
+                    return;
+                }
+                const ordered = tasks.slice().sort((a, b) => compareTasks(a, b, todayStr));
+                const living = [];
+                const overdue = [];
+                ordered.forEach(task => {
+                    const dateText = task.date_to ? String(task.date_to).slice(0, 10) : "";
+                    if (dateText && dateText < todayStr) overdue.push(task);
+                    else living.push(task);
                 });
+                living.forEach(task => listElement.appendChild(renderTask(task, todayStr, false)));
+                if (!overdue.length) return;
+                const paws = document.createElement('div');
+                paws.className = 'paw-divider';
+                paws.textContent = '🐾';
+                listElement.appendChild(paws);
+                const nest = document.createElement('section');
+                nest.className = 'overdue-nest';
+                const note = document.createElement('div');
+                note.className = 'overdue-note';
+                const face = document.createElement('div');
+                face.className = 'overdue-face';
+                face.textContent = '🐶';
+                const words = document.createElement('div');
+                words.textContent = shelveNote(overdue.length);
+                note.append(face, words);
+                nest.appendChild(note);
+                overdue.forEach(task => nest.appendChild(renderTask(task, todayStr, true)));
+                const shelve = document.createElement('button');
+                shelve.type = 'button';
+                shelve.className = 'shelve-btn';
+                shelve.textContent = '🐾 Убрать в архив';
+                shelve.addEventListener('click', () => shelveOverdue(todayStr));
+                nest.appendChild(shelve);
+                listElement.appendChild(nest);
             } catch (error) {
                 showStatus(error && error.message && error.message.includes('Сессия') ? error.message : 'Ошибка API');
+            }
+        }
+
+        async function shelveOverdue(todayStr) {
+            try {
+                await postJson('/tasks/shelve-overdue', { user_id: userId, today: todayStr });
+                loadTasks();
+            } catch (error) {
+                showError(error, 'Не удалось убрать задачи');
             }
         }
 
