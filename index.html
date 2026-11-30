@@ -554,7 +554,7 @@
             const content = document.createElement('div');
             content.className = 'task-content';
             const title = document.createElement('div');
-            title.textContent = `#${task.id} ${task.body || ''}${task.remind ? ' 🔔' : ''}`;
+            title.textContent = `${task.body || ''}${task.remind ? ' 🔔' : ''}`;
             content.appendChild(title);
 
             if (task.date_to) {
