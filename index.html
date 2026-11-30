@@ -168,7 +168,7 @@
     <!-- Модалка редактирования -->
     <div id="edit-modal" class="modal">
         <div class="modal-content">
-            <h2>Задача</h2>
+            <h2 id="edit-modal-title">Задача</h2>
             <input type="text" id="edit-text" placeholder="Текст задачи">
             
             <div class="date-section" id="edit-date-section">
@@ -489,6 +489,8 @@
         function openEditModal(taskId, currentText, authorId, currentDue, isRemind, remindDaysStr, remindTimeStr) {
             editingTaskId = taskId;
             currentTaskAuthorId = authorId;
+            
+            document.getElementById('edit-modal-title').innerText = `Задача (ID ${taskId})`;
             document.getElementById('edit-text').value = currentText;
             document.getElementById('edit-date-input').value = currentDue || '';
             
