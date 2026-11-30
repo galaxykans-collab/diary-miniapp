@@ -43,6 +43,7 @@
         .list-heading { font-size: 14px; font-weight: 650; margin: 8px 2px 0; }
         .task-actions { display: flex; gap: 2px; margin-left: 8px; flex-shrink: 0; }
         .row-action { width: 34px; height: 34px; border: none; border-radius: 8px; background: transparent; font-size: 18px; cursor: pointer; padding: 0; }
+        .row-action-word { width: auto; padding: 0 8px; font-size: 13px; color: var(--text); }
         .empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 12px; }
         .empty-dog { width: min(220px, 68vw); height: auto; }
         .task-author { font-size: 12px; color: var(--btn); margin-top: 2px; font-weight: 500; }
@@ -174,8 +175,8 @@
             <input type="text" id="new-text" placeholder="Что нужно сделать?">
             <div class="date-section" id="create-date-section">
                 <div class="date-row">
-                    <input type="date" id="new-date-input">
-                    <button class="btn-clear-date" onclick="document.getElementById('new-date-input').value = ''" title="Без срока">✖</button>
+                    <input type="date" id="new-date-input" onchange="paintCreateRemindHint()">
+                    <button type="button" class="btn-clear-date" onclick="clearDue('new-date-input')" title="Без срока">✖</button>
                 </div>
                 <div class="quick-days">
                     <button onclick="setQuickDate('new-date-input', 0)">Сегодня</button>
@@ -192,7 +193,7 @@
                     <button type="button" id="new-time-evening" onclick="setCreateRemindTime('evening')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌙 Вечер</button>
                 </div>
                 <div class="remind-days-container" id="new-remind-days"></div>
-                <div style="font-size: 12px; color: var(--hint); margin-top: 6px;">Дни пустые — напоминаний не будет.</div>
+                <div id="new-remind-hint" style="font-size: 12px; color: var(--hint); margin-top: 6px;">Дни пустые — напоминаний не будет.</div>
             </div>
 
             <div class="modal-actions">
@@ -212,8 +213,8 @@
             
             <div class="date-section" id="edit-date-section">
                 <div class="date-row">
-                    <input type="date" id="edit-date-input">
-                    <button class="btn-clear-date" onclick="document.getElementById('edit-date-input').value = ''" title="Без срока">✖</button>
+                    <input type="date" id="edit-date-input" onchange="paintEditRemindHint()">
+                    <button type="button" class="btn-clear-date" onclick="clearDue('edit-date-input')" title="Без срока">✖</button>
                 </div>
                 <div class="quick-days">
                     <button onclick="setQuickDate('edit-date-input', 0)">Сегодня</button>
@@ -230,7 +231,7 @@
                     <button type="button" id="time-evening" onclick="setRemindTime('evening')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌙 Вечер</button>
                 </div>
                 <div class="remind-days-container" id="remind-days-container"></div>
-                <div style="font-size: 12px; color: var(--hint); margin-top: 6px;">Дни пустые — напоминаний не будет.</div>
+                <div id="edit-remind-hint" style="font-size: 12px; color: var(--hint); margin-top: 6px;">Дни пустые — напоминаний не будет.</div>
             </div>
             
             <div class="action-grid" id="action-buttons">
@@ -435,6 +436,29 @@
                 };
                 container.appendChild(btn);
             });
+            paintEditRemindHint();
+        }
+
+        function remindHintText(dayCount, dateValue) {
+            if (!dayCount) return 'Дни пустые — напоминаний не будет.';
+            if (!dateValue) return 'Без срока это повторяется в выбранные дни, пока задачу не закроешь.';
+            return 'Для регулярного дела срок лучше убрать, иначе оно попадёт в просроченные.';
+        }
+
+        function paintEditRemindHint() {
+            document.getElementById('edit-remind-hint').textContent =
+                remindHintText(selectedDays.length, document.getElementById('edit-date-input').value);
+        }
+
+        function paintCreateRemindHint() {
+            document.getElementById('new-remind-hint').textContent =
+                remindHintText(createDays.length, document.getElementById('new-date-input').value);
+        }
+
+        function clearDue(inputId) {
+            document.getElementById(inputId).value = '';
+            if (inputId === 'new-date-input') paintCreateRemindHint();
+            else paintEditRemindHint();
         }
 
         function nextRemindTime(current, slot) {
@@ -492,6 +516,7 @@
                 };
                 container.appendChild(btn);
             });
+            paintCreateRemindHint();
         }
 
         function setCreateRemindTime(time) {
@@ -506,6 +531,8 @@
             const mm = String(d.getMonth() + 1).padStart(2, '0');
             const dd = String(d.getDate()).padStart(2, '0');
             document.getElementById(inputId).value = `${yyyy}-${mm}-${dd}`;
+            if (inputId === 'new-date-input') paintCreateRemindHint();
+            else paintEditRemindHint();
         }
 
         function openCreateModal() {
@@ -569,10 +596,10 @@
             listElement.appendChild(wrap);
         }
 
-        function makeAction(symbol, onClick) {
+        function makeAction(symbol, onClick, extraClass) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'row-action';
+            button.className = extraClass ? `row-action ${extraClass}` : 'row-action';
             button.textContent = symbol;
             button.addEventListener('click', (event) => {
                 event.stopPropagation();
@@ -628,7 +655,8 @@
                     makeAction('✅', () => completeTask(task.id, item)),
                     makeAction('✖️', () => rowCancel(task.id)),
                 );
-                if (!quiet) actions.append(makeAction('➡️', () => rowTransfer(task.id)));
+                if (quiet) actions.append(makeAction('завтра', () => rowTomorrow(task.id), 'row-action-word'));
+                else actions.append(makeAction('➡️', () => rowTransfer(task.id)));
             } else if (currentTab === 'shared') {
                 if (task.author_id === userId) {
                     actions.append(makeAction('↩️', () => rowReturn(task.id)), makeAction('✖️', () => rowCancel(task.id)));
@@ -686,6 +714,13 @@
             } catch (error) {
                 showStatus(error && error.message && error.message.includes('Сессия') ? error.message : 'Ошибка API');
             }
+        }
+
+        async function rowTomorrow(taskId) {
+            try {
+                await postJson('/tasks/postpone', { task_id: taskId, user_id: userId });
+                loadTasks();
+            } catch (error) { showError(error, 'Ошибка переноса'); }
         }
 
         async function rowCancel(taskId) {
