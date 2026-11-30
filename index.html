@@ -200,7 +200,9 @@
     <div id="edit-modal" class="modal">
         <div class="modal-content">
             <h2 id="edit-modal-title">Задача</h2>
-            <input type="text" id="edit-text" placeholder="Текст задачи">
+            <input type="text" id="edit-action" placeholder="Действие (одно слово)">
+            <input type="text" id="edit-text" placeholder="Формулировка">
+            <input type="text" id="edit-detail" placeholder="Уточнение, где или куда (необязательно)">
             
             <div class="date-section" id="edit-date-section">
                 <div class="date-row">
@@ -273,6 +275,31 @@
         let currentTab = 'my';
         let editingTaskId = null;
         let currentTaskAuthorId = null;
+        let tasksById = {};
+        let settingsLoaded = false;
+
+        function apiHeaders(json) {
+            const headers = { 'X-Telegram-Init-Data': tg.initData || '' };
+            if (json) headers['Content-Type'] = 'application/json';
+            return headers;
+        }
+
+        async function api(path, options = {}) {
+            const response = await fetch(`${API_URL}${path}`, {
+                ...options,
+                headers: { ...apiHeaders(Boolean(options.body)), ...(options.headers || {}) },
+            });
+            if (response.status === 401) {
+                throw new Error('Сессия истекла. Закройте мини-приложение и откройте снова.');
+            }
+            return response;
+        }
+
+        function showError(error, fallback) {
+            const message = error && error.message ? error.message : fallback;
+            if (tg.showAlert) tg.showAlert(message);
+            else alert(message);
+        }
         
         const daysOfWeek = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
         let selectedDays = []; 
@@ -327,10 +354,14 @@
                 return;
             }
 
+            if (!settingsLoaded) {
+                tg.showAlert("Сначала дождитесь загрузки настроек");
+                return;
+            }
+
             try {
-                await fetch(`${API_URL}/settings`, {
+                const response = await api('/settings', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ 
                         user_id: userId, 
                         morning_time: morningTime, 
@@ -338,8 +369,39 @@
                         utc_offset: utcOffset
                     })
                 });
+                if (!response.ok) throw new Error("Ошибка сохранения");
                 tg.showPopup({ title: "Успех", message: "Настройки сохранены!" });
-            } catch (e) { tg.showAlert("Ошибка сохранения"); }
+            } catch (e) { showError(e, "Ошибка сохранения"); }
+        }
+
+        function setSelectValue(id, value) {
+            const select = document.getElementById(id);
+            if (![...select.options].some(option => option.value === value)) {
+                const option = document.createElement('option');
+                option.value = value;
+                option.textContent = value;
+                select.appendChild(option);
+            }
+            select.value = value;
+        }
+
+        async function loadSettings() {
+            settingsLoaded = false;
+            try {
+                const response = await api(`/settings/${userId}`);
+                if (!response.ok) throw new Error("Не удалось загрузить настройки");
+                const settings = await response.json();
+                const [morningHour, morningMinute] = String(settings.morning_time || "09:00").slice(0, 5).split(":");
+                const [eveningHour, eveningMinute] = String(settings.evening_time || "19:00").slice(0, 5).split(":");
+                setSelectValue('morning-hour', morningHour);
+                setSelectValue('morning-minute', morningMinute);
+                setSelectValue('evening-hour', eveningHour);
+                setSelectValue('evening-minute', eveningMinute);
+                setSelectValue('utc-offset', String(settings.utc_offset ?? 3));
+                settingsLoaded = true;
+            } catch (e) {
+                showError(e, "Не удалось загрузить настройки");
+            }
         }
 
         function renderDayButtons() {
@@ -383,21 +445,16 @@
             updateTimeButtons();
         }
 
+        function paintTimeButton(button, selected) {
+            button.style.background = selected ? 'var(--btn)' : 'var(--secondary)';
+            button.style.color = selected ? 'var(--btn-text)' : 'var(--text)';
+        }
+
         function updateTimeButtons() {
-            const btnMorning = document.getElementById('time-morning');
-            const btnEvening = document.getElementById('time-evening');
-            
-            if (currentRemindTime === 'morning') {
-                btnMorning.style.background = 'var(--btn)';
-                btnMorning.style.color = 'var(--btn-text)';
-                btnEvening.style.background = 'var(--secondary)';
-                btnEvening.style.color = 'var(--text)';
-            } else {
-                btnEvening.style.background = 'var(--btn)';
-                btnEvening.style.color = 'var(--btn-text)';
-                btnMorning.style.background = 'var(--secondary)';
-                btnMorning.style.color = 'var(--text)';
-            }
+            const morning = currentRemindTime === 'morning' || currentRemindTime === 'both';
+            const evening = currentRemindTime === 'evening' || currentRemindTime === 'both';
+            paintTimeButton(document.getElementById('time-morning'), morning);
+            paintTimeButton(document.getElementById('time-evening'), evening);
         }
 
         function toggleRemindDays() {
