@@ -186,11 +186,13 @@
             </div>
             
             <div class="remind-section">
-                <label class="remind-toggle">
-                    <input type="checkbox" id="new-remind-checkbox">
-                    <span>🔔 Включить напоминание</span>
-                </label>
-                <div style="font-size: 12px; color: var(--hint);">Будет напоминать каждый день по утрам.</div>
+                <div style="font-size: 13px; color: var(--hint); margin-bottom: 5px;">Когда напоминать?</div>
+                <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+                    <button type="button" id="new-time-morning" onclick="setCreateRemindTime('morning')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌅 Утро</button>
+                    <button type="button" id="new-time-evening" onclick="setCreateRemindTime('evening')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌙 Вечер</button>
+                </div>
+                <div class="remind-days-container" id="new-remind-days"></div>
+                <div style="font-size: 12px; color: var(--hint); margin-top: 6px;">Дни пустые — напоминаний не будет.</div>
             </div>
 
             <div class="modal-actions">
@@ -222,24 +224,13 @@
             </div>
             
             <div class="remind-section" id="edit-remind-section">
-                <label class="remind-toggle">
-                    <input type="checkbox" id="edit-remind-checkbox" onchange="toggleRemindDays()">
-                    <span>🔔 Включить напоминание</span>
-                </label>
-                
-                <div class="remind-time-container" id="remind-time-container" style="display: none; margin-bottom: 10px;">
-                    <div style="font-size: 13px; color: var(--hint); margin-bottom: 5px;">Когда напоминать?</div>
-                    <div style="display: flex; gap: 6px;">
-                        <button class="time-btn" id="time-morning" onclick="setRemindTime('morning')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌅 Утро</button>
-                        <button class="time-btn" id="time-evening" onclick="setRemindTime('evening')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌙 Вечер</button>
-                    </div>
+                <div style="font-size: 13px; color: var(--hint); margin-bottom: 5px;">Когда напоминать?</div>
+                <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+                    <button type="button" id="time-morning" onclick="setRemindTime('morning')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌅 Утро</button>
+                    <button type="button" id="time-evening" onclick="setRemindTime('evening')" style="flex:1; padding: 8px; border-radius: 6px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); cursor: pointer;">🌙 Вечер</button>
                 </div>
-
-                <div id="edit-remind-days-wrapper" style="display: none;">
-                    <div class="remind-days-container" id="remind-days-container">
-                        <!-- Кнопки дней недели -->
-                    </div>
-                </div>
+                <div class="remind-days-container" id="remind-days-container"></div>
+                <div style="font-size: 12px; color: var(--hint); margin-top: 6px;">Дни пустые — напоминаний не будет.</div>
             </div>
             
             <div class="action-grid" id="action-buttons">
@@ -308,6 +299,8 @@
         const daysOfWeek = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
         let selectedDays = [];
         let currentRemindTime = 'morning';
+        let createDays = [];
+        let createRemindTime = 'morning';
 
         // Инициализация селектов времени
         function initTimeSelects() {
@@ -444,8 +437,18 @@
             });
         }
 
+        function nextRemindTime(current, slot) {
+            const morningOn = current === 'morning' || current === 'both';
+            const eveningOn = current === 'evening' || current === 'both';
+            const morning = slot === 'morning' ? !morningOn : morningOn;
+            const evening = slot === 'evening' ? !eveningOn : eveningOn;
+            if (!morning && !evening) return current;
+            if (morning && evening) return 'both';
+            return morning ? 'morning' : 'evening';
+        }
+
         function setRemindTime(time) {
-            currentRemindTime = time;
+            currentRemindTime = nextRemindTime(currentRemindTime, time);
             updateTimeButtons();
         }
 
@@ -454,17 +457,46 @@
             button.style.color = selected ? 'var(--btn-text)' : 'var(--text)';
         }
 
-        function updateTimeButtons() {
-            const morning = currentRemindTime === 'morning' || currentRemindTime === 'both';
-            const evening = currentRemindTime === 'evening' || currentRemindTime === 'both';
-            paintTimeButton(document.getElementById('time-morning'), morning);
-            paintTimeButton(document.getElementById('time-evening'), evening);
+        function paintRemindTime(morningId, eveningId, time) {
+            paintTimeButton(document.getElementById(morningId), time === 'morning' || time === 'both');
+            paintTimeButton(document.getElementById(eveningId), time === 'evening' || time === 'both');
         }
 
-        function toggleRemindDays() {
-            const isChecked = document.getElementById('edit-remind-checkbox').checked;
-            document.getElementById('edit-remind-days-wrapper').style.display = isChecked ? 'block' : 'none';
-            document.getElementById('remind-time-container').style.display = isChecked ? 'block' : 'none';
+        function updateTimeButtons() {
+            paintRemindTime('time-morning', 'time-evening', currentRemindTime);
+        }
+
+        function renderCreateDays() {
+            const container = document.getElementById('new-remind-days');
+            container.replaceChildren();
+            const allBtn = document.createElement('button');
+            allBtn.type = 'button';
+            allBtn.className = 'btn-select-all';
+            allBtn.textContent = 'Все';
+            allBtn.onclick = () => {
+                createDays = createDays.length === 7 ? [] : [1, 2, 3, 4, 5, 6, 7];
+                renderCreateDays();
+            };
+            container.appendChild(allBtn);
+            daysOfWeek.forEach((day, index) => {
+                const dayNum = index + 1;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `day-btn ${createDays.includes(dayNum) ? 'selected' : ''}`;
+                btn.textContent = day;
+                btn.onclick = () => {
+                    if (createDays.includes(dayNum)) createDays = createDays.filter(item => item !== dayNum);
+                    else createDays.push(dayNum);
+                    createDays.sort((a, b) => a - b);
+                    renderCreateDays();
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        function setCreateRemindTime(time) {
+            createRemindTime = nextRemindTime(createRemindTime, time);
+            paintRemindTime('new-time-morning', 'new-time-evening', createRemindTime);
         }
 
         function setQuickDate(inputId, days) {
@@ -479,7 +511,10 @@
         function openCreateModal() {
             document.getElementById('new-text').value = '';
             document.getElementById('new-date-input').value = '';
-            document.getElementById('new-remind-checkbox').checked = false;
+            createDays = [];
+            createRemindTime = 'morning';
+            renderCreateDays();
+            paintRemindTime('new-time-morning', 'new-time-evening', createRemindTime);
             document.getElementById('create-modal').classList.add('show');
             document.getElementById('new-text').focus();
         }
@@ -739,18 +774,12 @@
             document.getElementById('edit-detail').value = task.detail || '';
             document.getElementById('edit-date-input').value = task.date_to ? String(task.date_to).slice(0, 10) : '';
 
-            const isRemind = Boolean(task.remind);
-            document.getElementById('edit-remind-checkbox').checked = isRemind;
-            currentRemindTime = task.remind_time || 'morning';
+            currentRemindTime = ['morning', 'evening', 'both'].includes(task.remind_time) ? task.remind_time : 'morning';
             updateTimeButtons();
-
-            if (isRemind && task.remind_days) {
-                selectedDays = String(task.remind_days).split(',').map(Number).filter(n => !isNaN(n));
-            } else {
-                selectedDays = [];
-            }
+            selectedDays = task.remind && task.remind_days
+                ? String(task.remind_days).split(',').map(Number).filter(n => n >= 1 && n <= 7)
+                : [];
             renderDayButtons();
-            toggleRemindDays();
             document.getElementById('edit-modal').classList.add('show');
 
             const btnTransfer = document.getElementById('btn-transfer');
@@ -786,9 +815,8 @@
             if (/\s/.test(action)) { tg.showAlert("Действие должно быть одним словом"); return; }
             const dateStr = document.getElementById('edit-date-input').value || null;
 
-            let remind = document.getElementById('edit-remind-checkbox').checked;
+            const remind = selectedDays.length > 0;
             const remindDays = selectedDays.join(',');
-            if (remind && selectedDays.length === 0) remind = false;
 
             try {
                 await postJson('/tasks/update', {
@@ -881,7 +909,7 @@
             const fullText = document.getElementById('new-text').value.trim();
             if (!fullText) { tg.showAlert("Напишите, что нужно сделать"); return; }
             const dateStr = document.getElementById('new-date-input').value || null;
-            const remind = document.getElementById('new-remind-checkbox').checked;
+            const remind = createDays.length > 0;
 
             try {
                 await postJson('/tasks/create', {
@@ -889,8 +917,8 @@
                     full_text: fullText,
                     date_str: dateStr,
                     remind: remind,
-                    remind_time: "morning",
-                    remind_days: "1,2,3,4,5,6,7"
+                    remind_time: createRemindTime,
+                    remind_days: createDays.join(',')
                 });
                 closeModal('create-modal');
                 loadTasks();
