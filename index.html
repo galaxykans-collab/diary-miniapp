@@ -125,7 +125,38 @@
                     <select id="evening-minute" class="time-select"></select>
                 </div>
             </div>
-
+            <div class="settings-block">
+                <div class="time-label">🌍 Часовой пояс</div>
+                <div class="settings-row">
+                    <select id="utc-offset" class="time-select">
+                        <option value="-12">UTC-12</option>
+                        <option value="-11">UTC-11</option>
+                        <option value="-10">UTC-10</option>
+                        <option value="-9">UTC-9</option>
+                        <option value="-8">UTC-8</option>
+                        <option value="-7">UTC-7</option>
+                        <option value="-6">UTC-6</option>
+                        <option value="-5">UTC-5</option>
+                        <option value="-4">UTC-4</option>
+                        <option value="-3">UTC-3</option>
+                        <option value="-2">UTC-2</option>
+                        <option value="-1">UTC-1</option>
+                        <option value="0">UTC+0 (Лондон)</option>
+                        <option value="1">UTC+1 (Берлин, Варшава)</option>
+                        <option value="2">UTC+2 (Киев, Афины)</option>
+                        <option value="3">UTC+3 (Москва)</option>
+                        <option value="4">UTC+4</option>
+                        <option value="5">UTC+5</option>
+                        <option value="6">UTC+6</option>
+                        <option value="7">UTC+7</option>
+                        <option value="8">UTC+8</option>
+                        <option value="9">UTC+9</option>
+                        <option value="10">UTC+10</option>
+                        <option value="11">UTC+11</option>
+                        <option value="12">UTC+12</option>
+                    </select>
+                </div>
+            </div>
             <button class="btn-submit" style="width: 100%; padding: 14px; font-size: 16px; margin-top: 10px;" onclick="saveSettings()">Сохранить настройки</button>
         </div>
     </div>
@@ -281,26 +312,12 @@
             }
         }
 
-        async function loadSettings() {
-            try {
-                const res = await fetch(`${API_URL}/settings/${userId}`);
-                const data = await res.json();
-                
-                const [mH, mM] = data.morning_time.split(':');
-                const [eH, eM] = data.evening_time.split(':');
-                
-                document.getElementById('morning-hour').value = mH;
-                document.getElementById('morning-minute').value = mM;
-                document.getElementById('evening-hour').value = eH;
-                document.getElementById('evening-minute').value = eM;
-            } catch (e) { console.error("Ошибка загрузки настроек", e); }
-        }
-
         async function saveSettings() {
             const mH = document.getElementById('morning-hour').value;
             const mM = document.getElementById('morning-minute').value;
             const eH = document.getElementById('evening-hour').value;
             const eM = document.getElementById('evening-minute').value;
+            const utcOffset = parseInt(document.getElementById('utc-offset').value);
 
             const morningTime = `${mH}:${mM}`;
             const eveningTime = `${eH}:${eM}`;
@@ -314,7 +331,12 @@
                 await fetch(`${API_URL}/settings`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ user_id: userId, morning_time: morningTime, evening_time: eveningTime })
+                    body: JSON.stringify({ 
+                        user_id: userId, 
+                        morning_time: morningTime, 
+                        evening_time: eveningTime,
+                        utc_offset: utcOffset
+                    })
                 });
                 tg.showPopup({ title: "Успех", message: "Настройки сохранены!" });
             } catch (e) { tg.showAlert("Ошибка сохранения"); }
