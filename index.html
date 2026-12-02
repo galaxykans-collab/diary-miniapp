@@ -57,7 +57,8 @@
         .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 100; align-items: center; justify-content: center; }
         .modal.show { display: flex; }
         .modal-content { background: var(--bg); width: 90%; max-width: 400px; border-radius: 16px; padding: 20px; box-sizing: border-box; }
-        .modal h2 { margin-top: 0; font-size: 18px; margin-bottom: 16px; }
+        .field-label { font-size: 14px; margin: 4px 0 6px; }
+        .field-hint { font-size: 13px; color: var(--hint); margin: 0 0 6px; line-height: 1.35; }
         
         .modal input, .modal select { width: 100%; padding: 12px; margin-bottom: 12px; box-sizing: border-box; border-radius: 8px; border: 1px solid var(--hint); background: var(--secondary); color: var(--text); font-size: 16px; }
         
@@ -173,7 +174,11 @@
     <div id="create-modal" class="modal">
         <div class="modal-content">
             <h2>Новая задача</h2>
+            <div class="field-label">Текст задачи</div>
             <input type="text" id="new-text" placeholder="Что нужно сделать?">
+            <div class="field-hint">Номер телефона и прочие детали. Необязательно.</div>
+            <input type="text" id="new-detail">
+            <div class="field-label">когда сделать</div>
             <div class="date-section" id="create-date-section">
                 <div class="date-row">
                     <input type="date" id="new-date-input" onchange="paintCreateRemindHint()">
@@ -208,10 +213,11 @@
     <div id="edit-modal" class="modal">
         <div class="modal-content">
             <h2 id="edit-modal-title">Задача</h2>
-            <input type="text" id="edit-action" placeholder="Действие (одно слово)">
-            <input type="text" id="edit-text" placeholder="Формулировка">
-            <input type="text" id="edit-detail" placeholder="Уточнение, где или куда (необязательно)">
-            
+            <div class="field-label">Текст задачи</div>
+            <input type="text" id="edit-phrase" placeholder="Что нужно сделать?">
+            <div class="field-hint">Номер телефона и прочие детали. Необязательно.</div>
+            <input type="text" id="edit-detail">
+            <div class="field-label">когда сделать</div>
             <div class="date-section" id="edit-date-section">
                 <div class="date-row">
                     <input type="date" id="edit-date-input" onchange="paintEditRemindHint()">
@@ -438,6 +444,7 @@
                 container.appendChild(btn);
             });
             paintEditRemindHint();
+            updateTimeButtons();
         }
 
         function remindHintText(dayCount, dateValue) {
@@ -482,13 +489,13 @@
             button.style.color = selected ? 'var(--btn-text)' : 'var(--text)';
         }
 
-        function paintRemindTime(morningId, eveningId, time) {
-            paintTimeButton(document.getElementById(morningId), time === 'morning' || time === 'both');
-            paintTimeButton(document.getElementById(eveningId), time === 'evening' || time === 'both');
+        function paintRemindTime(morningId, eveningId, time, active) {
+            paintTimeButton(document.getElementById(morningId), active && (time === 'morning' || time === 'both'));
+            paintTimeButton(document.getElementById(eveningId), active && (time === 'evening' || time === 'both'));
         }
 
         function updateTimeButtons() {
-            paintRemindTime('time-morning', 'time-evening', currentRemindTime);
+            paintRemindTime('time-morning', 'time-evening', currentRemindTime, selectedDays.length > 0);
         }
 
         function renderCreateDays() {
@@ -518,11 +525,12 @@
                 container.appendChild(btn);
             });
             paintCreateRemindHint();
+            paintRemindTime('new-time-morning', 'new-time-evening', createRemindTime, createDays.length > 0);
         }
 
         function setCreateRemindTime(time) {
             createRemindTime = nextRemindTime(createRemindTime, time);
-            paintRemindTime('new-time-morning', 'new-time-evening', createRemindTime);
+            paintRemindTime('new-time-morning', 'new-time-evening', createRemindTime, createDays.length > 0);
         }
 
         function setQuickDate(inputId, days) {
@@ -538,11 +546,11 @@
 
         function openCreateModal() {
             document.getElementById('new-text').value = '';
+            document.getElementById('new-detail').value = '';
             document.getElementById('new-date-input').value = '';
             createDays = [];
             createRemindTime = 'morning';
             renderCreateDays();
-            paintRemindTime('new-time-morning', 'new-time-evening', createRemindTime);
             document.getElementById('create-modal').classList.add('show');
             document.getElementById('new-text').focus();
         }
@@ -667,6 +675,7 @@
             } else if (currentTab === 'archive') {
                 actions.append(makeAction('🔄', () => rowRevive(task.id)), makeAction('🗑', () => rowDelete(task.id)));
             }
+            actions.append(makeAction('✏️', () => openEditModal(task.id)));
             item.appendChild(actions);
             return item;
         }
@@ -790,7 +799,7 @@
         }
 
         function setEditable(enabled) {
-            ['edit-action', 'edit-text', 'edit-detail'].forEach(id => {
+            ['edit-phrase', 'edit-detail'].forEach(id => {
                 document.getElementById(id).disabled = !enabled;
             });
             document.getElementById('edit-date-section').style.display = enabled ? 'block' : 'none';
@@ -804,9 +813,8 @@
             editingTaskId = taskId;
             currentTaskAuthorId = task.author_id || 0;
 
-            document.getElementById('edit-modal-title').innerText = `Задача (ID ${taskId})`;
-            document.getElementById('edit-action').value = task.action || '';
-            document.getElementById('edit-text').value = task.text || '';
+            document.getElementById('edit-modal-title').innerText = `Задача (ID${taskId})`;
+            document.getElementById('edit-phrase').value = taskPhrase(task);
             document.getElementById('edit-detail').value = task.detail || '';
             document.getElementById('edit-date-input').value = task.date_to ? String(task.date_to).slice(0, 10) : '';
 
@@ -843,12 +851,17 @@
             }
         }
 
+        function taskPhrase(task) {
+            const action = (task.action || '').trim();
+            const text = (task.text || '').trim();
+            if (!action || action === 'действие') return text;
+            return `${action} ${text}`.trim();
+        }
+
         async function saveEdit() {
-            const action = document.getElementById('edit-action').value.trim();
-            const taskText = document.getElementById('edit-text').value.trim();
+            const fullText = document.getElementById('edit-phrase').value.trim();
             const detail = document.getElementById('edit-detail').value.trim();
-            if (!action || !taskText) { tg.showAlert("Заполните действие и формулировку"); return; }
-            if (/\s/.test(action)) { tg.showAlert("Действие должно быть одним словом"); return; }
+            if (!fullText) { tg.showAlert("Напишите текст задачи"); return; }
             const dateStr = document.getElementById('edit-date-input').value || null;
 
             const remind = selectedDays.length > 0;
@@ -858,8 +871,7 @@
                 await postJson('/tasks/update', {
                     task_id: editingTaskId,
                     user_id: userId,
-                    action: action,
-                    text: taskText,
+                    full_text: fullText,
                     detail: detail,
                     date_str: dateStr,
                     remind: remind,
@@ -943,6 +955,7 @@
 
         async function createTask() {
             const fullText = document.getElementById('new-text').value.trim();
+            const detail = document.getElementById('new-detail').value.trim();
             if (!fullText) { tg.showAlert("Напишите, что нужно сделать"); return; }
             const dateStr = document.getElementById('new-date-input').value || null;
             const remind = createDays.length > 0;
@@ -951,6 +964,7 @@
                 await postJson('/tasks/create', {
                     user_id: userId,
                     full_text: fullText,
+                    detail: detail,
                     date_str: dateStr,
                     remind: remind,
                     remind_time: createRemindTime,
