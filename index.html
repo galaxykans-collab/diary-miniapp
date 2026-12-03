@@ -70,6 +70,10 @@
         .quick-days { display: flex; gap: 6px; flex-wrap: wrap; }
         .quick-days button { flex: 1; padding: 8px 4px; font-size: 12px; background: var(--secondary); color: var(--text); border: 1px solid var(--hint); border-radius: 6px; cursor: pointer; white-space: nowrap; }
         .quick-days button:active { background: var(--btn); color: var(--btn-text); }
+        .weekday-row { display: flex; gap: 4px; margin-top: 6px; }
+        .weekday-row button { flex: 1; padding: 8px 0; font-size: 12px; background: var(--secondary); color: var(--text); border: 1px solid var(--hint); border-radius: 6px; cursor: pointer; }
+        .weekday-row button:active { background: var(--btn); color: var(--btn-text); }
+        .edit-stamp { white-space: pre-line; margin-bottom: 8px; }
 
         .remind-section { margin-bottom: 16px; border-top: 1px solid var(--secondary); padding-top: 12px; }
         .remind-toggle { display: flex; align-items: center; gap: 10px; cursor: pointer; margin-bottom: 10px; font-size: 15px; }
@@ -190,6 +194,8 @@
                     <button onclick="setQuickDate('new-date-input', 3)">+3 дня</button>
                     <button onclick="setQuickDate('new-date-input', 7)">+7 дней</button>
                 </div>
+                <div class="weekday-row" id="new-weekdays"></div>
+                <div id="new-date-caption" class="field-hint"></div>
             </div>
             
             <div class="remind-section">
@@ -213,6 +219,7 @@
     <div id="edit-modal" class="modal">
         <div class="modal-content">
             <h2 id="edit-modal-title">Задача</h2>
+            <div id="edit-stamp" class="field-hint edit-stamp"></div>
             <div class="field-label">Текст задачи</div>
             <input type="text" id="edit-phrase" placeholder="Что нужно сделать?">
             <div class="field-hint">Номер телефона и прочие детали. Необязательно.</div>
@@ -229,6 +236,8 @@
                     <button onclick="setQuickDate('edit-date-input', 3)">+3 дня</button>
                     <button onclick="setQuickDate('edit-date-input', 7)">+7 дней</button>
                 </div>
+                <div class="weekday-row" id="edit-weekdays"></div>
+                <div id="edit-date-caption" class="field-hint"></div>
             </div>
             
             <div class="remind-section" id="edit-remind-section">
@@ -305,6 +314,58 @@
         }
         
         const daysOfWeek = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+        const weekdayNames = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+        let utcOffset = 3;
+
+        function zonedDate(dayShift = 0) {
+            const shifted = new Date(Date.now() + utcOffset * 3600000 + dayShift * 86400000);
+            const jsDay = shifted.getUTCDay();
+            return {
+                y: shifted.getUTCFullYear(),
+                m: shifted.getUTCMonth() + 1,
+                d: shifted.getUTCDate(),
+                iso: jsDay === 0 ? 7 : jsDay,
+            };
+        }
+
+        function isoDate(parts) {
+            return `${parts.y}-${String(parts.m).padStart(2, '0')}-${String(parts.d).padStart(2, '0')}`;
+        }
+
+        function formatDueText(value) {
+            if (!value) return 'без срока';
+            const [y, m, d] = String(value).slice(0, 10).split('-').map(Number);
+            if (!y || !m || !d) return String(value);
+            const jsDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+            const iso = jsDay === 0 ? 7 : jsDay;
+            return `${weekdayNames[iso - 1]} ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
+        }
+
+        function weekdayDelta(targetIso) {
+            let delta = (targetIso - zonedDate(0).iso) % 7;
+            if (delta <= 0) delta += 7;
+            return delta;
+        }
+
+        function renderWeekdayShortcuts(containerId, inputId) {
+            const container = document.getElementById(containerId);
+            container.replaceChildren();
+            const todayIso = zonedDate(0).iso;
+            daysOfWeek.forEach((name, index) => {
+                const delta = weekdayDelta(index + 1);
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = name + (delta > 7 - todayIso ? '*' : '');
+                button.addEventListener('click', () => setQuickDate(inputId, delta));
+                container.appendChild(button);
+            });
+        }
+
+        function paintDateCaption(inputId) {
+            const captionId = inputId === 'new-date-input' ? 'new-date-caption' : 'edit-date-caption';
+            const value = document.getElementById(inputId).value;
+            document.getElementById(captionId).textContent = value ? formatDueText(value) : '';
+        }
         let selectedDays = [];
         let currentRemindTime = 'morning';
         let createDays = [];
@@ -349,7 +410,7 @@
             const mM = document.getElementById('morning-minute').value;
             const eH = document.getElementById('evening-hour').value;
             const eM = document.getElementById('evening-minute').value;
-            const utcOffset = parseInt(document.getElementById('utc-offset').value);
+            const chosenOffset = parseInt(document.getElementById('utc-offset').value);
 
             const morningTime = `${mH}:${mM}`;
             const eveningTime = `${eH}:${eM}`;
@@ -371,10 +432,11 @@
                         user_id: userId, 
                         morning_time: morningTime, 
                         evening_time: eveningTime,
-                        utc_offset: utcOffset
+                        utc_offset: chosenOffset
                     })
                 });
                 if (!response.ok) throw new Error("Ошибка сохранения");
+                utcOffset = chosenOffset;
                 tg.showPopup({ title: "Успех", message: "Настройки сохранены!" });
             } catch (e) { showError(e, "Ошибка сохранения"); }
         }
@@ -403,6 +465,7 @@
                 setSelectValue('evening-hour', eveningHour);
                 setSelectValue('evening-minute', eveningMinute);
                 setSelectValue('utc-offset', String(settings.utc_offset ?? 3));
+                utcOffset = Number(settings.utc_offset ?? 3);
                 settingsLoaded = true;
             } catch (e) {
                 showError(e, "Не удалось загрузить настройки");
@@ -456,11 +519,13 @@
         function paintEditRemindHint() {
             document.getElementById('edit-remind-hint').textContent =
                 remindHintText(selectedDays.length, document.getElementById('edit-date-input').value);
+            paintDateCaption('edit-date-input');
         }
 
         function paintCreateRemindHint() {
             document.getElementById('new-remind-hint').textContent =
                 remindHintText(createDays.length, document.getElementById('new-date-input').value);
+            paintDateCaption('new-date-input');
         }
 
         function clearDue(inputId) {
@@ -534,12 +599,7 @@
         }
 
         function setQuickDate(inputId, days) {
-            const d = new Date();
-            d.setDate(d.getDate() + days);
-            const yyyy = d.getFullYear();
-            const mm = String(d.getMonth() + 1).padStart(2, '0');
-            const dd = String(d.getDate()).padStart(2, '0');
-            document.getElementById(inputId).value = `${yyyy}-${mm}-${dd}`;
+            document.getElementById(inputId).value = isoDate(zonedDate(days));
             if (inputId === 'new-date-input') paintCreateRemindHint();
             else paintEditRemindHint();
         }
@@ -551,6 +611,8 @@
             createDays = [];
             createRemindTime = 'morning';
             renderCreateDays();
+            renderWeekdayShortcuts('new-weekdays', 'new-date-input');
+            paintDateCaption('new-date-input');
             document.getElementById('create-modal').classList.add('show');
             document.getElementById('new-text').focus();
         }
@@ -560,10 +622,7 @@
         }
 
         function localToday() {
-            const now = new Date();
-            const month = String(now.getMonth() + 1).padStart(2, '0');
-            const day = String(now.getDate()).padStart(2, '0');
-            return `${now.getFullYear()}-${month}-${day}`;
+            return isoDate(zonedDate(0));
         }
 
         function showStatus(text) {
@@ -631,7 +690,7 @@
                 const dateText = String(task.date_to).slice(0, 10);
                 const date = document.createElement('div');
                 date.className = quiet ? 'task-date overdue' : 'task-date';
-                date.textContent = `до ${dateText}`;
+                date.textContent = `до ${formatDueText(dateText)}`;
                 content.appendChild(date);
             }
 
@@ -814,6 +873,9 @@
             currentTaskAuthorId = task.author_id || 0;
 
             document.getElementById('edit-modal-title').innerText = `Задача (ID${taskId})`;
+            document.getElementById('edit-stamp').textContent =
+                `Создано: ${task.created_label || '—'}\nИзменено: ${task.changed_label || '—'}`;
+            renderWeekdayShortcuts('edit-weekdays', 'edit-date-input');
             document.getElementById('edit-phrase').value = taskPhrase(task);
             document.getElementById('edit-detail').value = task.detail || '';
             document.getElementById('edit-date-input').value = task.date_to ? String(task.date_to).slice(0, 10) : '';
@@ -975,7 +1037,11 @@
             } catch (error) { showError(error, "Ошибка создания"); }
         }
 
-        loadTasks();
+        async function boot() {
+            await loadSettings();
+            loadTasks();
+        }
+        boot();
     </script>
 </body>
 </html>
