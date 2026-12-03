@@ -352,11 +352,10 @@
             container.replaceChildren();
             const todayIso = zonedDate(0).iso;
             daysOfWeek.forEach((name, index) => {
-                const delta = weekdayDelta(index + 1);
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.textContent = name + (delta > 7 - todayIso ? '*' : '');
-                button.addEventListener('click', () => setQuickDate(inputId, delta));
+                button.textContent = name + (index + 1 === todayIso ? '*' : '');
+                button.addEventListener('click', () => setQuickDate(inputId, weekdayDelta(index + 1)));
                 container.appendChild(button);
             });
         }
