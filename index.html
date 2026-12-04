@@ -354,7 +354,8 @@
             daysOfWeek.forEach((name, index) => {
                 const button = document.createElement('button');
                 button.type = 'button';
-                button.textContent = name + (index + 1 === todayIso ? '*' : '');
+                const nextWeek = weekdayDelta(index + 1) >= (8 - todayIso);
+                button.textContent = name + (nextWeek ? '˙' : '');
                 button.addEventListener('click', () => setQuickDate(inputId, weekdayDelta(index + 1)));
                 container.appendChild(button);
             });
