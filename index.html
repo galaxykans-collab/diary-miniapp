@@ -866,13 +866,13 @@
             }
         }
 
-        function setEditable(enabled) {
+        function setEditable(textEnabled, remindEnabled) {
             ['edit-phrase', 'edit-detail'].forEach(id => {
-                document.getElementById(id).disabled = !enabled;
+                document.getElementById(id).disabled = !textEnabled;
             });
-            document.getElementById('edit-date-section').style.display = enabled ? 'block' : 'none';
-            document.getElementById('edit-remind-section').style.display = enabled ? 'block' : 'none';
-            document.getElementById('btn-save-edit').style.display = enabled ? 'block' : 'none';
+            document.getElementById('edit-date-section').style.display = textEnabled ? 'block' : 'none';
+            document.getElementById('edit-remind-section').style.display = remindEnabled ? 'block' : 'none';
+            document.getElementById('btn-save-edit').style.display = (textEnabled || remindEnabled) ? 'block' : 'none';
         }
 
         function openEditModal(taskId) {
@@ -904,7 +904,7 @@
             const btnDeleteHard = document.getElementById('btn-delete-hard');
             const btnReject = document.getElementById('btn-reject');
             [btnTransfer, btnCancelTask, btnReturn, btnRevive, btnDeleteHard, btnReject].forEach(b => b.style.display = 'none');
-            setEditable(currentTab !== 'shared');
+            setEditable(currentTab === 'my', currentTab !== 'archive');
 
             if (currentTab === 'my') {
                 btnTransfer.style.display = 'block';
@@ -930,25 +930,33 @@
         }
 
         async function saveEdit() {
-            const fullText = document.getElementById('edit-phrase').value.trim();
-            const detail = document.getElementById('edit-detail').value.trim();
-            if (!fullText) { tg.showAlert("Напишите текст задачи"); return; }
-            const dateStr = document.getElementById('edit-date-input').value || null;
-
             const remind = selectedDays.length > 0;
             const remindDays = selectedDays.join(',');
 
             try {
-                await postJson('/tasks/update', {
-                    task_id: editingTaskId,
-                    user_id: userId,
-                    full_text: fullText,
-                    detail: detail,
-                    date_str: dateStr,
-                    remind: remind,
-                    remind_days: remindDays,
-                    remind_time: currentRemindTime
-                });
+                if (currentTab === 'shared') {
+                    await postJson('/tasks/remind', {
+                        task_id: editingTaskId,
+                        user_id: userId,
+                        remind: remind,
+                        remind_days: remindDays,
+                        remind_time: currentRemindTime
+                    });
+                } else {
+                    const fullText = document.getElementById('edit-phrase').value.trim();
+                    const detail = document.getElementById('edit-detail').value.trim();
+                    if (!fullText) { tg.showAlert("Напишите текст задачи"); return; }
+                    await postJson('/tasks/update', {
+                        task_id: editingTaskId,
+                        user_id: userId,
+                        full_text: fullText,
+                        detail: detail,
+                        date_str: document.getElementById('edit-date-input').value || null,
+                        remind: remind,
+                        remind_days: remindDays,
+                        remind_time: currentRemindTime
+                    });
+                }
                 closeModal('edit-modal');
                 loadTasks();
             } catch (error) { showError(error, "Ошибка при сохранении"); }
