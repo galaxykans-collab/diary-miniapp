@@ -42,6 +42,7 @@
         .task-date { font-size: 12px; color: var(--hint); margin-top: 4px; }
         .task-date.overdue { color: var(--danger); font-weight: 700; }
         .tomorrow-link { display: inline-block; margin-top: 4px; padding: 0; border: none; background: none; color: var(--btn); font-size: 13px; cursor: pointer; }
+        .sent-actions { display: flex; gap: 14px; margin-top: 6px; }
         .list-heading { font-size: 14px; font-weight: 650; margin: 8px 2px 0; }
         .task-actions { display: flex; gap: 2px; margin-left: 8px; flex-shrink: 0; }
         .row-action { width: 34px; height: 34px; border: none; border-radius: 8px; background: transparent; font-size: 18px; cursor: pointer; padding: 0; }
@@ -219,6 +220,7 @@
     <div id="edit-modal" class="modal">
         <div class="modal-content">
             <h2 id="edit-modal-title">Задача</h2>
+            <div id="edit-executor" class="field-hint"></div>
             <div id="edit-stamp" class="field-hint edit-stamp"></div>
             <div class="field-label">Текст задачи</div>
             <input type="text" id="edit-phrase" placeholder="Что нужно сделать?">
@@ -664,6 +666,18 @@
             listElement.appendChild(wrap);
         }
 
+        function makeTextAction(label, onClick) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'tomorrow-link';
+            button.textContent = label;
+            button.addEventListener('click', (event) => {
+                event.stopPropagation();
+                onClick();
+            });
+            return button;
+        }
+
         function makeAction(symbol, onClick) {
             const button = document.createElement('button');
             button.type = 'button';
@@ -684,7 +698,8 @@
             content.className = 'task-content';
             const title = document.createElement('div');
             const incoming = currentTab === 'my' && Number(task.author_id) !== Number(userId);
-            title.textContent = `${incoming ? '👤 ' : ''}${task.body || ''}${task.remind ? ' 🔔' : ''}`;
+            const showBell = task.remind && !task.waiting;
+            title.textContent = `${incoming ? '👤 ' : ''}${task.body || ''}${showBell ? ' 🔔' : ''}`;
             content.appendChild(title);
 
             if (task.date_to) {
@@ -706,13 +721,11 @@
                 }
             }
 
-            if (currentTab === 'shared') {
+            if (currentTab === 'shared' && !task.waiting) {
                 const who = document.createElement('div');
                 who.className = 'task-author';
                 const name = task.partner_name || '';
-                who.textContent = task.author_id === userId
-                    ? `→ Отправлено: @${name}`
-                    : `← Получено от: @${name}`;
+                who.textContent = `→ Отправлено: @${name}`;
                 content.appendChild(who);
             }
 
@@ -727,6 +740,22 @@
 
             content.addEventListener('click', () => openEditModal(task.id));
             item.appendChild(content);
+
+            if (currentTab === 'shared' && task.waiting) {
+                const done = document.createElement('div');
+                done.className = 'task-status';
+                done.style.color = 'var(--success)';
+                done.textContent = 'выполнено';
+                content.appendChild(done);
+                const links = document.createElement('div');
+                links.className = 'sent-actions';
+                links.append(
+                    makeTextAction('в архив', () => rowPark(task.id)),
+                    makeTextAction('вернуть себе', () => rowTake(task.id)),
+                );
+                content.appendChild(links);
+                return item;
+            }
 
             const actions = document.createElement('div');
             actions.className = 'task-actions';
@@ -775,7 +804,13 @@
                 tasks.forEach(task => { tasksById[task.id] = task; });
                 listElement.replaceChildren();
                 if (currentTab !== 'my') {
-                    tasks.forEach(task => listElement.appendChild(renderTask(task, todayStr, false)));
+                    const openTasks = currentTab === 'shared' ? tasks.filter(task => !task.waiting) : tasks;
+                    const doneTasks = currentTab === 'shared' ? tasks.filter(task => task.waiting) : [];
+                    openTasks.forEach(task => listElement.appendChild(renderTask(task, todayStr, false)));
+                    if (doneTasks.length) {
+                        addHeading('Выполнено');
+                        doneTasks.forEach(task => listElement.appendChild(renderTask(task, todayStr, false)));
+                    }
                     return;
                 }
                 const ordered = tasks.slice().sort((a, b) => compareTasks(a, b, todayStr));
@@ -797,6 +832,20 @@
             } catch (error) {
                 showStatus(error && error.message && error.message.includes('Сессия') ? error.message : 'Ошибка API');
             }
+        }
+
+        async function rowTake(taskId) {
+            try {
+                await postJson('/tasks/take-sent', { task_id: taskId, user_id: userId });
+                loadTasks();
+            } catch (error) { showError(error, 'Ошибка'); }
+        }
+
+        async function rowPark(taskId) {
+            try {
+                await postJson('/tasks/park-sent', { task_id: taskId, user_id: userId });
+                loadTasks();
+            } catch (error) { showError(error, 'Ошибка'); }
         }
 
         async function rowTomorrow(taskId) {
@@ -887,6 +936,7 @@
             currentTaskAuthorId = task.author_id || 0;
 
             document.getElementById('edit-modal-title').innerText = `Задача (ID${taskId})`;
+            document.getElementById('edit-executor').textContent = task.executor_label || 'Исполнитель: ты';
             document.getElementById('edit-stamp').textContent =
                 `Создано: ${task.created_label || '—'}\nИзменено: ${task.changed_label || '—'}`;
             renderWeekdayShortcuts('edit-weekdays', 'edit-date-input');
@@ -909,12 +959,12 @@
             const btnDeleteHard = document.getElementById('btn-delete-hard');
             const btnReject = document.getElementById('btn-reject');
             [btnTransfer, btnCancelTask, btnReturn, btnRevive, btnDeleteHard, btnReject].forEach(b => b.style.display = 'none');
-            setEditable(currentTab === 'my', currentTab !== 'archive');
+            setEditable(currentTab === 'my', currentTab === 'my');
 
             if (currentTab === 'my') {
                 btnTransfer.style.display = 'block';
                 btnCancelTask.style.display = 'block';
-            } else if (currentTab === 'shared') {
+            } else if (currentTab === 'shared' && !task.waiting) {
                 if (currentTaskAuthorId === userId) {
                     btnReturn.style.display = 'block';
                     btnCancelTask.style.display = 'block';
