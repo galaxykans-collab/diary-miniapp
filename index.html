@@ -108,7 +108,7 @@
 <body>
     <div class="tabs">
         <div class="tab active" onclick="switchTab('my', this)">📌 Мои</div>
-        <div class="tab" onclick="switchTab('shared', this)">📨 Обмен</div>
+        <div class="tab" onclick="switchTab('shared', this)">📤 Отправленные</div>
         <div class="tab" onclick="switchTab('archive', this)">🗄 Архив</div>
         <div class="tab" onclick="switchTab('settings', this)">⚙️ Настройки</div>
     </div>
@@ -683,7 +683,8 @@
             const content = document.createElement('div');
             content.className = 'task-content';
             const title = document.createElement('div');
-            title.textContent = `${task.body || ''}${task.remind ? ' 🔔' : ''}`;
+            const incoming = currentTab === 'my' && Number(task.author_id) !== Number(userId);
+            title.textContent = `${incoming ? '👤 ' : ''}${task.body || ''}${task.remind ? ' 🔔' : ''}`;
             content.appendChild(title);
 
             if (task.date_to) {
@@ -692,7 +693,7 @@
                 date.className = quiet ? 'task-date overdue' : 'task-date';
                 date.textContent = `до ${formatDueText(dateText)}`;
                 content.appendChild(date);
-                if (quiet && currentTab === 'my') {
+                if (quiet && currentTab === 'my' && Number(task.author_id) === Number(userId)) {
                     const later = document.createElement('button');
                     later.type = 'button';
                     later.className = 'tomorrow-link';
@@ -730,11 +731,14 @@
             const actions = document.createElement('div');
             actions.className = 'task-actions';
             if (currentTab === 'my') {
+                const incoming = Number(task.author_id) !== Number(userId);
                 actions.append(
                     makeAction('✅', () => completeTask(task.id, item)),
-                    makeAction('✖️', () => rowCancel(task.id)),
+                    incoming
+                        ? makeAction('🚫', () => rowReject(task.id))
+                        : makeAction('✖️', () => rowCancel(task.id)),
                 );
-                if (!quiet) actions.append(makeAction('➡️', () => rowTransfer(task.id)));
+                if (!incoming && !quiet) actions.append(makeAction('➡️', () => rowTransfer(task.id)));
             } else if (currentTab === 'shared') {
                 if (task.author_id === userId) {
                     actions.append(makeAction('↩️', () => rowReturn(task.id)), makeAction('✖️', () => rowCancel(task.id)));
