@@ -363,10 +363,18 @@
             });
         }
 
+        function formatDateOnly(value) {
+            if (!value) return '';
+            const [y, m, d] = String(value).slice(0, 10).split('-').map(Number);
+            if (!y || !m || !d) return String(value);
+            return `${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
+        }
+
         function paintDateCaption(inputId) {
             const captionId = inputId === 'new-date-input' ? 'new-date-caption' : 'edit-date-caption';
             const value = document.getElementById(inputId).value;
-            document.getElementById(captionId).textContent = value ? formatDueText(value) : '';
+            const text = inputId === 'edit-date-input' ? formatDateOnly(value) : formatDueText(value);
+            document.getElementById(captionId).textContent = value ? text : '';
         }
         let selectedDays = [];
         let currentRemindTime = 'morning';
